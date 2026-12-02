@@ -7,15 +7,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAuditor_NotifyAll(t *testing.T) {
 	tmpDir := t.TempDir()
 	auditFile := filepath.Join(tmpDir, "audit.log")
 
-	var receivedURLCall bool
+	receivedCh := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		receivedURLCall = true
+		select {
+		case receivedCh <- struct{}{}:
+		default:
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -35,7 +39,22 @@ func TestAuditor_NotifyAll(t *testing.T) {
 		t.Errorf("неожиданное содержимое файла аудита: %s", content)
 	}
 
-	if !receivedURLCall {
+	select {
+	case <-receivedCh:
+	case <-time.After(time.Second):
 		t.Errorf("ожидался HTTP-запрос на сервер аудита, но он не пришел")
+	}
+}
+
+func TestURLObserver_Non2xxStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	obs := NewURLObserver(srv.URL)
+	err := obs.Notify(Event{Timestamp: 123, Metrics: []string{"Alloc"}, IPAddress: "127.0.0.1"})
+	if err == nil {
+		t.Errorf("ожидалась ошибка при статусе 500 от приёмника аудита, но получено nil")
 	}
 }

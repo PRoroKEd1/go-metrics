@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -141,12 +142,15 @@ func BenchmarkCompress(b *testing.B) {
 func BenchmarkGetMetricsSnapshotAndReset(b *testing.B) {
 	storage := NewMemStorage()
 	for i := 0; i < 30; i++ {
-		storage.SetGauge("GaugeMetric", 123.45)
+		storage.SetGauge(fmt.Sprintf("GaugeMetric_%d", i), float64(i)*1.23)
 	}
-	storage.IncrementCounter("PollCount", 10)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		storage.IncrementCounter("PollCount", 10)
+		b.StartTimer()
+
 		_ = storage.GetMetricsSnapshotAndReset()
 	}
 }

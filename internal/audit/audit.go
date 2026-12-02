@@ -3,6 +3,7 @@ package audit
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -11,40 +12,41 @@ import (
 	"time"
 )
 
+// описывает структуру события аудита при обновлении метрик.
 type Event struct {
 	Timestamp int64    `json:"ts"`
 	Metrics   []string `json:"metrics"`
 	IPAddress string   `json:"ip_address"`
 }
 
-// интерфейс Наблюдателя
+// определяет интерфейс приёмника (наблюдателя) событий аудита.
 type Observer interface {
 	Notify(event Event) error
 }
 
-// Издатель, который хранит список наблюдателей и рассылает им события
+// управляет списком наблюдателей и рассылает им события аудита.
 type Auditor struct {
 	observers []Observer
 }
 
+// создает и возвращает новый экземпляр Auditor.
 func NewAuditor() *Auditor {
 	return &Auditor{
 		observers: make([]Observer, 0),
 	}
 }
 
-// добавляет нового наблюдателя
+// Register регистрирует нового наблюдателя в списке рассылки аудита.
 func (a *Auditor) Register(o Observer) {
 	a.observers = append(a.observers, o)
 }
 
-// формирует событие и отправляет во все доступные приёмники
+// формирует событие аудита и отправляет его всем зарегистрированным наблюдателям.
 func (a *Auditor) NotifyAll(metrics []string, remoteAddr string) {
 	if len(a.observers) == 0 || len(metrics) == 0 {
 		return
 	}
 
-	//"127.0.0.1:54321" в "127.0.0.1"
 	ip, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
 		ip = remoteAddr
@@ -63,17 +65,18 @@ func (a *Auditor) NotifyAll(metrics []string, remoteAddr string) {
 	}
 }
 
-//ПРИЁМНИК 1: ФАЙЛ
-
+// реализует запись событий аудита в локальный файл.
 type FileObserver struct {
 	mu       sync.Mutex
 	filePath string
 }
 
+// создает наблюдателя, записывающего события аудита в указанный файл.
 func NewFileObserver(filePath string) *FileObserver {
 	return &FileObserver{filePath: filePath}
 }
 
+// сериализует событие аудита в JSON и добавляет его новой строкой в конец файла.
 func (f *FileObserver) Notify(event Event) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -94,13 +97,13 @@ func (f *FileObserver) Notify(event Event) error {
 	return err
 }
 
-// ПРИЁМНИК 2: УДАЛЁННЫЙ СЕРВЕР
-
+// реализует отправку событий аудита на удалённый HTTP-сервер.
 type URLObserver struct {
 	url    string
 	client *http.Client
 }
 
+// создает наблюдателя, отправляющего события аудита методом POST по указанному URL.
 func NewURLObserver(url string) *URLObserver {
 	return &URLObserver{
 		url: url,
@@ -110,6 +113,7 @@ func NewURLObserver(url string) *URLObserver {
 	}
 }
 
+// отправляет событие аудита по HTTP и проверяет, что сервер вернул статус 2xx.
 func (u *URLObserver) Notify(event Event) error {
 	data, err := json.Marshal(event)
 	if err != nil {
@@ -127,6 +131,11 @@ func (u *URLObserver) Notify(event Event) error {
 		return err
 	}
 	defer resp.Body.Close()
+
+	// Проверяем, что статус ответа успешный (200..299)
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("приёмник аудита вернул неуспешный статус: %d", resp.StatusCode)
+	}
 
 	return nil
 }
