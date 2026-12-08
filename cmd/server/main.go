@@ -60,17 +60,14 @@ func parseConfig(args []string) (Config, error) {
 	return cfg, nil
 }
 
-func main() {
-
+func run() error {
 	if err := logging.Initialize("info"); err != nil {
-		slog.Error("Ошибка инициализации логгера", "err", err)
-		os.Exit(1)
+		return err
 	}
 
 	cfg, err := parseConfig(os.Args[1:])
 	if err != nil {
-		slog.Error("Ошибка инициализации конфига", "err", err)
-		os.Exit(1)
+		return err
 	}
 
 	var db *sql.DB
@@ -78,25 +75,18 @@ func main() {
 	var fileStore *storage.MemStorage
 
 	if cfg.DatabaseDSN != "" {
-		var err error
-
 		store, db, err = storage.NewPostgresStorage(cfg.DatabaseDSN)
 		if err != nil {
-			slog.Error("Не удалось подключиться к БД", "err", err)
-			os.Exit(1)
+			return err
 		}
-
 		slog.Info("База данных подключена")
 	} else {
 		filePath := cfg.FileStoragePath
-
 		if filePath != "" {
 			fileStore, err = storage.NewFileStorage(filePath, cfg.Restore)
 			if err != nil {
-				slog.Error("Не удалось создать файловое хранилище", "err", err)
-				os.Exit(1)
+				return err
 			}
-
 			store = fileStore
 			slog.Info("Используется файловое хранилище", "path", filePath)
 		} else {
@@ -118,7 +108,6 @@ func main() {
 	h := handler.NewHandler(store, cfg.StoreInterval == 0, cfg.FileStoragePath, db, auditor)
 
 	r := chi.NewRouter()
-
 	r.Use(logging.RequestLogger)
 	r.Use(hash.HashMiddleware(cfg.Key))
 	r.Use(compress.GzipMiddleware)
@@ -150,7 +139,6 @@ func main() {
 	r.Post("/updates/", h.UpdatesJSONHandler)
 	r.Post("/value/", h.ValueJSONHandler)
 
-	// Старые эндпоинты
 	r.Post("/update/{type}/{name}/{value}", h.UpdateMetricHandler)
 	r.Get("/value/{type}/{name}", h.GetMetricHandler)
 
@@ -170,12 +158,12 @@ func main() {
 		<-sigint
 		slog.Info("Получен сигнал завершения, останавливаем сервер...")
 
-		if err := srv.Shutdown(context.Background()); err != nil {
-			slog.Error("Ошибка при остановке сервера", "err", err)
+		if shutdownErr := srv.Shutdown(context.Background()); shutdownErr != nil {
+			slog.Error("Ошибка при остановке сервера", "err", shutdownErr)
 		}
 		if cfg.DatabaseDSN == "" && cfg.FileStoragePath != "" {
-			if err := fileStore.SaveToFile(cfg.FileStoragePath); err != nil {
-				slog.Error("Ошибка финального сохранения метрик", "err", err)
+			if saveErr := fileStore.SaveToFile(cfg.FileStoragePath); saveErr != nil {
+				slog.Error("Ошибка финального сохранения метрик", "err", saveErr)
 			} else {
 				slog.Info("Финальное сохранение прошло успешно")
 			}
@@ -185,9 +173,8 @@ func main() {
 	}()
 
 	slog.Info("Сервер запущен", "address", cfg.Addr)
-	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
-		slog.Error("Ошибка при запуске сервера", "err", err)
-		os.Exit(1)
+	if serveErr := srv.ListenAndServe(); serveErr != http.ErrServerClosed {
+		return serveErr
 	}
 
 	if db != nil {
@@ -197,4 +184,11 @@ func main() {
 
 	<-idleConnsClosed
 	slog.Info("Сервер успешно завершил работу")
+	return nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("Критическая ошибка сервера", "err", err)
+	}
 }

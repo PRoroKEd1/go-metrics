@@ -39,16 +39,15 @@ func parseConfig(args []string) (Config, error) {
 	return cfg, nil
 }
 
-func main() {
+func run() error {
 	cfg, err := parseConfig(os.Args[1:])
 	if err != nil {
-		slog.Error("Ошибка парсинга конфига", "err", err)
-		os.Exit(1)
+		return err
 	}
 
 	if cfg.PollInterval <= 0 {
 		slog.Error("Ошибка. Неподходящее число для PollInterval. Должно быть >= 1")
-		os.Exit(1)
+		return nil
 	}
 
 	agentCfg := agent.Config{
@@ -61,4 +60,11 @@ func main() {
 
 	slog.Info("Агент запущен...", "addr", cfg.Addr)
 	agent.Run(agentCfg)
+	return nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("Ошибка парсинга конфига", "err", err)
+	}
 }
