@@ -11,15 +11,22 @@ func TestGenerateReset(t *testing.T) {
 	tmpDir := t.TempDir()
 	src := `package sample
 
+import "time"
+
 // generate:reset
 type ResetableStruct struct {
-	i     int
-	str   string
-	flag  bool
-	strP  *string
-	s     []int
-	m     map[string]string
-	child *ResetableStruct
+	i        int
+	str      string
+	flag     bool
+	strP     *string
+	s        []int
+	sP       *[]int
+	m        map[string]string
+	mP       *map[string]string
+	child    *ResetableStruct
+	childVal ResetableStruct
+	ext      time.Time
+	extP     *time.Time
 }
 `
 	if err := os.WriteFile(filepath.Join(tmpDir, "sample.go"), []byte(src), 0644); err != nil {

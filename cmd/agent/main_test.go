@@ -19,3 +19,7 @@ func TestParseConfig_EnvPriority(t *testing.T) {
 		t.Errorf("ожидался адрес 127.0.0.1:9090, получили: %s", cfg.Addr)
 	}
 }
+
+func TestPrintBuildInfo(t *testing.T) {
+	printBuildInfo()
+}

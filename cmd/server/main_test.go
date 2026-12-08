@@ -24,3 +24,7 @@ func TestParseConfig_Server(t *testing.T) {
 		t.Errorf("интервал: ожидали 10, получили %d", cfg.StoreInterval)
 	}
 }
+
+func TestPrintBuildInfo(t *testing.T) {
+	printBuildInfo()
+}

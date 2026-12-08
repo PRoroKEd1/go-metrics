@@ -58,3 +58,15 @@ func TestURLObserver_Non2xxStatus(t *testing.T) {
 		t.Errorf("ожидалась ошибка при статусе 500 от приёмника аудита, но получено nil")
 	}
 }
+
+func TestEvent_Reset(t *testing.T) {
+	ev := &Event{
+		Timestamp: 12345,
+		Metrics:   []string{"Alloc"},
+		IPAddress: "127.0.0.1",
+	}
+	ev.Reset()
+	if ev.Timestamp != 0 || len(ev.Metrics) != 0 || ev.IPAddress != "" {
+		t.Errorf("ожидался полный сброс полей Event после Reset()")
+	}
+}

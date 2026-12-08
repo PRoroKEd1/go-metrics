@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	models "github.com/PRoroKEd1/go-metrics/internal/model"
 )
@@ -153,4 +154,36 @@ func BenchmarkGetMetricsSnapshotAndReset(b *testing.B) {
 
 		_ = storage.GetMetricsSnapshotAndReset()
 	}
+}
+
+func TestCollectorsAndWorker(t *testing.T) {
+	store := NewMemStorage()
+
+	go collectRuntimeMetrics(store, 10*time.Millisecond)
+	go collectExtraMetrics(store, 10*time.Millisecond)
+	time.Sleep(35 * time.Millisecond)
+
+	snapshot := store.GetMetricsSnapshotAndReset()
+	if len(snapshot) == 0 {
+		t.Errorf("ожидались собранные метрики, но снапшот пуст")
+	}
+
+	// Тестируем сгенерированный метод Reset() у модели Metrics
+	snapshot[0].Reset()
+	if snapshot[0].ID != "" {
+		t.Errorf("ожидался пустой ID после Reset()")
+	}
+
+	// Тестируем воркер с закрытием канала
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	jobs := make(chan []models.Metrics, 1)
+	jobs <- snapshot
+	close(jobs)
+
+	worker(1, jobs, addr, "secret-key")
 }
