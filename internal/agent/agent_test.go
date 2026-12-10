@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	models "github.com/PRoroKEd1/go-metrics/internal/model"
 )
@@ -152,5 +153,55 @@ func BenchmarkGetMetricsSnapshotAndReset(b *testing.B) {
 		b.StartTimer()
 
 		_ = storage.GetMetricsSnapshotAndReset()
+	}
+}
+
+func TestCollectorsAndWorker(t *testing.T) {
+	store := NewMemStorage()
+
+	go collectRuntimeMetrics(store, 5*time.Millisecond)
+	go collectExtraMetrics(store, 5*time.Millisecond)
+
+	var snapshot []models.Metrics
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		snapshot = store.GetMetricsSnapshotAndReset()
+		if len(snapshot) > 1 {
+			break
+		}
+		ticker := time.NewTimer(5 * time.Millisecond)
+		<-ticker.C
+	}
+
+	if len(snapshot) == 0 {
+		t.Fatalf("ожидались собранные метрики, но снапшот пуст")
+	}
+
+	snapshot[0].Reset()
+	if snapshot[0].ID != "" {
+		t.Errorf("ожидался пустой ID после Reset()")
+	}
+
+	received := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case received <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	jobs := make(chan []models.Metrics, 1)
+	jobs <- snapshot
+	close(jobs)
+
+	worker(1, jobs, addr, "secret-key")
+
+	select {
+	case <-received:
+	case <-time.After(time.Second):
+		t.Errorf("воркер не отправил метрики на сервер")
 	}
 }

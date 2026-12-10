@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 
@@ -16,6 +18,28 @@ type Config struct {
 	ReportInterval int    `env:"REPORT_INTERVAL"`
 	Key            string `env:"KEY"`
 	RateLimit      int    `env:"RATE_LIMIT"`
+}
+
+var (
+	buildVersion string
+	buildDate    string
+	buildCommit  string
+)
+
+func printBuildInfo() {
+	v := buildVersion
+	if v == "" {
+		v = "N/A"
+	}
+	d := buildDate
+	if d == "" {
+		d = "N/A"
+	}
+	c := buildCommit
+	if c == "" {
+		c = "N/A"
+	}
+	fmt.Printf("Build version: %s\nBuild date: %s\nBuild commit: %s\n", v, d, c)
 }
 
 func parseConfig(args []string) (Config, error) {
@@ -39,16 +63,14 @@ func parseConfig(args []string) (Config, error) {
 	return cfg, nil
 }
 
-func main() {
+func run() error {
 	cfg, err := parseConfig(os.Args[1:])
 	if err != nil {
-		slog.Error("Ошибка парсинга конфига", "err", err)
-		os.Exit(1)
+		return err
 	}
 
 	if cfg.PollInterval <= 0 {
-		slog.Error("Ошибка. Неподходящее число для PollInterval. Должно быть >= 1")
-		os.Exit(1)
+		return errors.New("неподходящее число для PollInterval: должно быть >= 1")
 	}
 
 	agentCfg := agent.Config{
@@ -61,4 +83,17 @@ func main() {
 
 	slog.Info("Агент запущен...", "addr", cfg.Addr)
 	agent.Run(agentCfg)
+	return nil
+}
+
+func exitWithError(err error) {
+	slog.Error("Ошибка запуска агента", "err", err)
+	os.Exit(1)
+}
+
+func main() {
+	printBuildInfo()
+	if err := run(); err != nil {
+		exitWithError(err)
+	}
 }

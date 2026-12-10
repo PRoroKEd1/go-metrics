@@ -150,3 +150,25 @@ func TestMemStorage_SaveAndRestore(t *testing.T) {
 		t.Errorf("ожидался counter 10, получен %v", cnt)
 	}
 }
+
+func TestStorage_ExtraCoverage(t *testing.T) {
+	tmpFile := filepath.Join(t.TempDir(), "file_store.json")
+
+	fs, err := NewFileStorage(tmpFile, false)
+	if err != nil {
+		t.Fatalf("ошибка NewFileStorage: %v", err)
+	}
+	_ = fs.SaveToFile(tmpFile)
+
+	_, err = NewFileStorage(tmpFile, true)
+	if err != nil {
+		t.Fatalf("ошибка NewFileStorage с restore: %v", err)
+	}
+
+	emptyStore := NewMemStorage()
+	_ = emptyStore.RestoreFromFile(filepath.Join(t.TempDir(), "not_exists.json"))
+	_, _, err = NewPostgresStorage("postgres://invalid:invalid@127.0.0.1:1/db?connect_timeout=1")
+	if err == nil {
+		t.Errorf("ожидалась ошибка подключения к несуществующей БД")
+	}
+}

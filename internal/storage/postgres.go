@@ -75,9 +75,9 @@ func NewPostgresStorage(dsn string) (*PostgresStorage, *sql.DB, error) {
 		return nil, nil, err
 	}
 
-	if err := db.Ping(); err != nil {
+	if errExec := db.Ping(); errExec != nil {
 		db.Close()
-		return nil, nil, err
+		return nil, nil, errExec
 	}
 
 	migrationPath, err := filepath.Abs("migrations")

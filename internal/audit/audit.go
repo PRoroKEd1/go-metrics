@@ -13,6 +13,7 @@ import (
 )
 
 // описывает структуру события аудита при обновлении метрик.
+// generate:reset
 type Event struct {
 	Timestamp int64    `json:"ts"`
 	Metrics   []string `json:"metrics"`
