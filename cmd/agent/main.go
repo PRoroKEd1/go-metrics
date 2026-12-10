@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -17,27 +18,6 @@ type Config struct {
 	ReportInterval int    `env:"REPORT_INTERVAL"`
 	Key            string `env:"KEY"`
 	RateLimit      int    `env:"RATE_LIMIT"`
-}
-
-func parseConfig(args []string) (Config, error) {
-	var cfg Config
-	f := flag.NewFlagSet("агент", flag.ContinueOnError)
-
-	f.StringVar(&cfg.Addr, "a", "localhost:8080", "адрес эндпоинта HTTP-сервера")
-	f.IntVar(&cfg.PollInterval, "p", 2, "частота опроса")
-	f.IntVar(&cfg.ReportInterval, "r", 10, "частота отправки")
-	f.StringVar(&cfg.Key, "k", "", "Ключ для подписи данных")
-	f.IntVar(&cfg.RateLimit, "l", 1, "Количество одновременных запросов")
-
-	if err := f.Parse(args); err != nil {
-		return cfg, err
-	}
-
-	if err := env.Parse(&cfg); err != nil {
-		return cfg, err
-	}
-
-	return cfg, nil
 }
 
 var (
@@ -62,6 +42,27 @@ func printBuildInfo() {
 	fmt.Printf("Build version: %s\nBuild date: %s\nBuild commit: %s\n", v, d, c)
 }
 
+func parseConfig(args []string) (Config, error) {
+	var cfg Config
+	f := flag.NewFlagSet("агент", flag.ContinueOnError)
+
+	f.StringVar(&cfg.Addr, "a", "localhost:8080", "адрес эндпоинта HTTP-сервера")
+	f.IntVar(&cfg.PollInterval, "p", 2, "частота опроса")
+	f.IntVar(&cfg.ReportInterval, "r", 10, "частота отправки")
+	f.StringVar(&cfg.Key, "k", "", "Ключ для подписи данных")
+	f.IntVar(&cfg.RateLimit, "l", 1, "Количество одновременных запросов")
+
+	if err := f.Parse(args); err != nil {
+		return cfg, err
+	}
+
+	if err := env.Parse(&cfg); err != nil {
+		return cfg, err
+	}
+
+	return cfg, nil
+}
+
 func run() error {
 	cfg, err := parseConfig(os.Args[1:])
 	if err != nil {
@@ -69,8 +70,7 @@ func run() error {
 	}
 
 	if cfg.PollInterval <= 0 {
-		slog.Error("Ошибка. Неподходящее число для PollInterval. Должно быть >= 1")
-		return nil
+		return errors.New("неподходящее число для PollInterval: должно быть >= 1")
 	}
 
 	agentCfg := agent.Config{
@@ -86,9 +86,14 @@ func run() error {
 	return nil
 }
 
+func exitWithError(err error) {
+	slog.Error("Ошибка запуска агента", "err", err)
+	os.Exit(1)
+}
+
 func main() {
 	printBuildInfo()
 	if err := run(); err != nil {
-		slog.Error("Ошибка парсинга конфига", "err", err)
+		exitWithError(err)
 	}
 }

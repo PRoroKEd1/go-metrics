@@ -159,23 +159,35 @@ func BenchmarkGetMetricsSnapshotAndReset(b *testing.B) {
 func TestCollectorsAndWorker(t *testing.T) {
 	store := NewMemStorage()
 
-	go collectRuntimeMetrics(store, 10*time.Millisecond)
-	go collectExtraMetrics(store, 10*time.Millisecond)
-	time.Sleep(35 * time.Millisecond)
+	go collectRuntimeMetrics(store, 5*time.Millisecond)
+	go collectExtraMetrics(store, 5*time.Millisecond)
 
-	snapshot := store.GetMetricsSnapshotAndReset()
-	if len(snapshot) == 0 {
-		t.Errorf("ожидались собранные метрики, но снапшот пуст")
+	var snapshot []models.Metrics
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		snapshot = store.GetMetricsSnapshotAndReset()
+		if len(snapshot) > 1 {
+			break
+		}
+		ticker := time.NewTimer(5 * time.Millisecond)
+		<-ticker.C
 	}
 
-	// Тестируем сгенерированный метод Reset() у модели Metrics
+	if len(snapshot) == 0 {
+		t.Fatalf("ожидались собранные метрики, но снапшот пуст")
+	}
+
 	snapshot[0].Reset()
 	if snapshot[0].ID != "" {
 		t.Errorf("ожидался пустой ID после Reset()")
 	}
 
-	// Тестируем воркер с закрытием канала
+	received := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case received <- struct{}{}:
+		default:
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -186,4 +198,10 @@ func TestCollectorsAndWorker(t *testing.T) {
 	close(jobs)
 
 	worker(1, jobs, addr, "secret-key")
+
+	select {
+	case <-received:
+	case <-time.After(time.Second):
+		t.Errorf("воркер не отправил метрики на сервер")
+	}
 }

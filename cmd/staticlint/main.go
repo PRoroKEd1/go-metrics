@@ -47,6 +47,7 @@ package main
 
 import (
 	"go/ast"
+	"go/types"
 	"strings"
 
 	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
@@ -79,7 +80,7 @@ import (
 	"honnef.co/go/tools/stylecheck"
 )
 
-// ExitCheckAnalyzer -собственный анализатор, запрещающий прямой вызов os.Exit в функции main пакета main.
+// анализатор, запрещающий прямой вызов os.Exit в функции main пакета main.
 var ExitCheckAnalyzer = &analysis.Analyzer{
 	Name: "noosexit",
 	Doc:  "запрещает использовать прямой вызов os.Exit в функции main пакета main",
@@ -106,24 +107,32 @@ func runExitCheck(pass *analysis.Pass) (any, error) {
 		}
 
 		ast.Inspect(file, func(n ast.Node) bool {
-			fn, ok := n.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != "main" {
+			fn, isFuncDecl := n.(*ast.FuncDecl)
+			if !isFuncDecl || fn.Name.Name != "main" {
 				return true
 			}
+
 			ast.Inspect(fn.Body, func(bodyNode ast.Node) bool {
-				call, ok := bodyNode.(*ast.CallExpr)
-				if !ok {
+				call, isCall := bodyNode.(*ast.CallExpr)
+				if !isCall {
 					return true
 				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok {
+				sel, isSel := call.Fun.(*ast.SelectorExpr)
+				if !isSel {
 					return true
 				}
-				ident, ok := sel.X.(*ast.Ident)
-				if !ok {
+
+				if pass.TypesInfo != nil {
+					if fnObj, isFunc := pass.TypesInfo.Uses[sel.Sel].(*types.Func); isFunc {
+						if fnObj.Pkg() != nil && fnObj.Pkg().Path() == "os" && fnObj.Name() == "Exit" {
+							pass.Reportf(call.Pos(), "прямой вызов os.Exit в функции main пакета main запрещен")
+						}
+					}
 					return true
 				}
-				if ident.Name == "os" && sel.Sel.Name == "Exit" {
+
+				ident, isIdent := sel.X.(*ast.Ident)
+				if isIdent && ident.Name == "os" && sel.Sel.Name == "Exit" {
 					pass.Reportf(call.Pos(), "прямой вызов os.Exit в функции main пакета main запрещен")
 				}
 				return true

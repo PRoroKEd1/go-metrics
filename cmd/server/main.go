@@ -210,8 +210,14 @@ func run() error {
 	return nil
 }
 
+func exitWithError(err error) {
+	slog.Error("Критическая ошибка сервера", "err", err)
+	os.Exit(1)
+}
+
 func main() {
+	printBuildInfo()
 	if err := run(); err != nil {
-		slog.Error("Критическая ошибка сервера", "err", err)
+		exitWithError(err)
 	}
 }
